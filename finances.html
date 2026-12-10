@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Finances">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="finances-icon.png">
+<link rel="icon" href="finances-icon.png">
+<title>Finances</title>
+</head>
+<body style="margin:0;font:16px system-ui,sans-serif;color:#666">
+<p id="msg" style="padding:24px">Loading…</p>
+<script>
+/* Life Tracker loader: fetches the newest app from your Google Apps Script and shows it here. */
+(function () {
+  var APP = 'finances';
+  // The link Claude gives you carries #key=...&api=... once; both are then remembered on this device.
+  var h = location.hash, m;
+  if ((m = h.match(/key=([\w-]+)/))) localStorage.setItem(APP + '-key', m[1]);
+  if ((m = h.match(/api=([^&]+)/))) localStorage.setItem(APP + '-api', decodeURIComponent(m[1]));
+  var KEY = localStorage.getItem(APP + '-key');
+  var API = localStorage.getItem(APP + '-api');
+
+  // Same calls the page makes inside Google (google.script.run...api(name, args)), sent to the script instead.
+  function shim(API, KEY) {
+    function post(body) {
+      body.key = KEY;
+      return fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { if (!j.ok) throw new Error(j.error); return j; });
+    }
+    function Runner(ok, fail) { this.ok = ok; this.fail = fail; }
+    Runner.prototype.withSuccessHandler = function (f) { return new Runner(f, this.fail); };
+    Runner.prototype.withFailureHandler = function (f) { return new Runner(this.ok, f); };
+    Runner.prototype.api = function (name, args) {
+      var self = this;
+      post({ action: 'call', name: name, args: args || [] }).then(
+        function (j) { if (self.ok) self.ok(j.result); },
+        function (e) { if (self.fail) self.fail(e); else console.error(e); });
+    };
+    window.google = { script: { run: new Runner() } };
+    window.__post = post;
+  }
+
+  function fail(text) { document.getElementById('msg').textContent = text; }
+  if (!KEY || !API) return fail('This link is missing its key. Open the full link Claude gave you once, then add it to your home screen.');
+
+  shim(API, KEY);
+  window.__post({ action: 'page' }).then(function (j) {
+    var head = '<script>(' + shim.toString() + ')(' + JSON.stringify(API) + ',' + JSON.stringify(KEY) + ');<\/script>' +
+      '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">' +
+      '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">' +
+      '<link rel="apple-touch-icon" href="' + APP + '-icon.png"><title>' + j.title + '</title>';
+    var html = /<head[^>]*>/i.test(j.html) ? j.html.replace(/<head[^>]*>/i, function (h) { return h + head; }) : head + j.html;
+    document.open(); document.write(html); document.close();
+  }).catch(function (e) { fail('Could not load the app (' + (e.message || e) + '). Check your connection and try again.'); });
+})();
+</script>
+</body>
+</html>
